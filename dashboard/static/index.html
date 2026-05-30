@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>doomma</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root {
+      --bg: #0e0e10;
+      --panel: #16161a;
+      --border: #26262d;
+      --fg: #e6e6e6;
+      --muted: #8a8a93;
+      --accent: #ff4f1a;
+      --ok: #6ddb8f;
+      --warn: #ffb454;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100vh; background: var(--bg); color: var(--fg);
+                 font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+    body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
+    header { padding: 10px 16px; border-bottom: 1px solid var(--border);
+             display: flex; gap: 16px; align-items: center; }
+    header h1 { font-size: 14px; margin: 0; font-weight: 600; letter-spacing: 0.5px; }
+    header .conn { font-size: 11px; color: var(--muted); }
+    header .conn.ok { color: var(--ok); }
+    header .conn.bad { color: var(--accent); }
+
+        main { display: grid;
+          grid-template-columns: minmax(0, 1.28fr) minmax(260px, 0.74fr) minmax(320px, 1.04fr);
+           gap: 12px; padding: 12px; min-height: 0; overflow: hidden; }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+             padding: 12px; overflow: hidden; min-height: 0; display: flex; flex-direction: column; }
+    .panel h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
+                color: var(--muted); margin: 0 0 8px 0; font-weight: 500; }
+
+    .video { padding: 0; align-items: flex-start; justify-content: flex-start; background: #000; }
+    .video img { display: block; width: 100%; height: auto;
+           image-rendering: pixelated; background: #000; }
+
+    .stats { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; }
+    .side-column { display: grid; grid-template-rows: minmax(0, 1.5fr) minmax(160px, 0.9fr);
+             gap: 12px; min-height: 0; }
+    .row { display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: center; }
+    .row .k { color: var(--muted); }
+    .bar { background: #1f1f26; height: 8px; border-radius: 3px; overflow: hidden; }
+    .bar > span { display: block; height: 100%; background: var(--accent); width: 0%; }
+    .bar.agent > span { background: var(--accent); }
+
+    .tier-line { display: grid; grid-template-columns: 80px 1fr 60px; gap: 8px;
+                 align-items: center; }
+    .pill { display: inline-block; padding: 1px 8px; border-radius: 10px;
+            font-size: 11px; color: #000; }
+    .pill.agent { background: var(--accent); }
+    .pill.status { background: var(--muted); }
+
+    #log { font-size: 12px; flex: 1; overflow: auto; background: #0a0a0d;
+           border: 1px solid var(--border); border-radius: 4px; padding: 8px;
+           white-space: pre-wrap; }
+    #log .line { display: grid; grid-template-columns: 86px 80px 1fr 60px;
+                 gap: 8px; padding: 1px 0; }
+    #log .ts { color: var(--muted); }
+    #log .latency { color: var(--muted); text-align: right; }
+    #log .agent .tier { color: var(--accent); }
+    #log .status { color: var(--muted); }
+
+    #ollama-log { font-size: 11px; flex: 1; overflow: auto; background: #0a0a0d;
+            border: 1px solid var(--border); border-radius: 4px; padding: 8px;
+            color: #9fe7b8; white-space: pre-wrap; }
+    #ollama-log .log-line { padding: 1px 0; }
+    #ollama-log .ts { color: var(--muted); margin-right: 8px; }
+
+    footer { padding: 6px 16px; border-top: 1px solid var(--border);
+             color: var(--muted); font-size: 11px; display: flex; gap: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>doomma</h1>
+    <span id="conn" class="conn">connecting…</span>
+    <span style="flex: 1"></span>
+    <span class="conn" id="rate">— dec/s</span>
+  </header>
+
+  <main>
+    <section class="panel video">
+      <img id="frame" src="/stream.mjpg" alt="game frame" />
+    </section>
+
+    <section class="panel stats">
+      <div>
+        <h2>Last action</h2>
+        <div class="tier-line">
+          <span><span id="active-pill" class="pill status">—</span></span>
+          <span id="active-action">—</span>
+          <span class="latency" id="active-latency"></span>
+        </div>
+      </div>
+
+      <div>
+        <h2>Decision latency (ms)</h2>
+        <div class="row"><span class="k">agent</span>
+          <div class="bar agent"><span id="lat-agent-bar"></span></div></div>
+        <div class="row"><span class="k"></span>
+          <span style="font-size: 11px; color: var(--muted)">
+            <b id="lat-agent">—</b> ms
+          </span>
+        </div>
+      </div>
+
+      <div>
+        <h2>Game state</h2>
+        <div class="row"><span class="k">tic</span><span id="gs-tic">—</span></div>
+        <div class="row"><span class="k">health</span><span id="gs-health">—</span></div>
+        <div class="row"><span class="k">armor</span><span id="gs-armor">—</span></div>
+        <div class="row"><span class="k">ammo</span><span id="gs-ammo">—</span></div>
+        <div class="row"><span class="k">reward</span><span id="gs-reward">—</span></div>
+      </div>
+    </section>
+
+    <section class="side-column">
+      <section class="panel">
+        <h2>Decision log</h2>
+        <div id="log"></div>
+      </section>
+      <section class="panel">
+        <h2>Ollama log</h2>
+        <div id="ollama-log"></div>
+      </section>
+    </section>
+  </main>
+
+  <footer>
+    <span>localhost:8080</span>
+    <span>frames via MJPEG • telemetry via WebSocket</span>
+  </footer>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const conn = $("conn");
+  const log = $("log");
+  const ollamaLog = $("ollama-log");
+
+  const latency = { agent: null };
+  // 1500 ms ceiling for the bar visual.
+  const latencyMax = 1500;
+
+  let decisionsLastSecond = [];
+
+  function fmtTs(ts) {
+    const d = new Date(ts * 1000);
+    return d.toTimeString().slice(0, 8) + "." + String(d.getMilliseconds()).padStart(3, "0");
+  }
+
+  function setActive(tier, action, latency_ms) {
+    const pill = $("active-pill");
+    pill.className = "pill " + tier;
+    pill.textContent = tier.toUpperCase();
+    $("active-action").textContent = action || "—";
+    $("active-latency").textContent = latency_ms != null
+      ? Math.round(latency_ms) + " ms" : "";
+  }
+
+  function appendLine(msg) {
+    const tier = msg.tier || (msg.type === "status" ? "status" : "");
+    const line = document.createElement("div");
+    line.className = "line " + tier;
+    const ts = document.createElement("span"); ts.className = "ts";
+    ts.textContent = fmtTs(msg.ts);
+    const tierEl = document.createElement("span"); tierEl.className = "tier";
+    tierEl.textContent = tier;
+    const body = document.createElement("span");
+    if (msg.type === "decision") {
+      const label = msg.action || "—";
+      const note = msg.note ? "  " + msg.note : "";
+      body.textContent = label + note;
+    } else if (msg.type === "status") {
+      body.textContent = msg.msg || "";
+    } else {
+      body.textContent = JSON.stringify(msg).slice(0, 200);
+    }
+    const lat = document.createElement("span"); lat.className = "latency";
+    lat.textContent = msg.latency_ms != null ? Math.round(msg.latency_ms) + " ms" : "";
+
+    line.appendChild(ts); line.appendChild(tierEl);
+    line.appendChild(body); line.appendChild(lat);
+    log.appendChild(line);
+    while (log.childNodes.length > 400) log.removeChild(log.firstChild);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function appendOllamaLine(msg) {
+    const line = document.createElement("div");
+    line.className = "log-line";
+    const ts = document.createElement("span");
+    ts.className = "ts";
+    ts.textContent = msg.ts ? fmtTs(msg.ts) : "log";
+    const body = document.createElement("span");
+    body.textContent = msg.line || "";
+    line.appendChild(ts);
+    line.appendChild(body);
+    ollamaLog.appendChild(line);
+    while (ollamaLog.childNodes.length > 250) ollamaLog.removeChild(ollamaLog.firstChild);
+    ollamaLog.scrollTop = ollamaLog.scrollHeight;
+  }
+
+  function updateLatency(tier, ms) {
+    latency[tier] = ms;
+    const bar = $("lat-" + tier + "-bar");
+    const txt = $("lat-" + tier);
+    if (!bar || !txt) return;
+    const pct = Math.min(100, (ms / latencyMax) * 100);
+    bar.style.width = pct + "%";
+    txt.textContent = Math.round(ms);
+  }
+
+  function updateRate() {
+    const now = Date.now();
+    decisionsLastSecond = decisionsLastSecond.filter((t) => now - t < 1000);
+    $("rate").textContent = decisionsLastSecond.length + " dec/s";
+  }
+  setInterval(updateRate, 250);
+
+  function handleMessage(msg) {
+    if (msg.type === "decision") {
+      decisionsLastSecond.push(msg.ts ? msg.ts * 1000 : Date.now());
+      if (msg.latency_ms != null && msg.tier) updateLatency(msg.tier, msg.latency_ms);
+      if (msg.action) {
+        setActive(msg.tier || "agent", msg.action, msg.latency_ms);
+      }
+      appendLine(msg);
+    } else if (msg.type === "state") {
+      const v = msg.variables || {};
+      $("gs-tic").textContent = msg.tic ?? "—";
+      $("gs-health").textContent = v.HEALTH ?? "—";
+      $("gs-armor").textContent = v.ARMOR ?? "—";
+      $("gs-ammo").textContent = v.SELECTED_WEAPON_AMMO ?? v.AMMO2 ?? "—";
+      $("gs-reward").textContent = (msg.total_reward != null)
+        ? Number(msg.total_reward).toFixed(1) : "—";
+    } else if (msg.type === "status") {
+      appendLine(msg);
+    } else if (msg.type === "ollama_log") {
+      appendOllamaLine(msg);
+    }
+  }
+
+  function connect() {
+    const url = (location.protocol === "https:" ? "wss://" : "ws://")
+                + location.host + "/telemetry";
+    const ws = new WebSocket(url);
+    ws.onopen = () => { conn.textContent = "connected"; conn.className = "conn ok"; };
+    ws.onclose = () => {
+      conn.textContent = "disconnected; retrying…"; conn.className = "conn bad";
+      setTimeout(connect, 1000);
+    };
+    ws.onerror = () => { ws.close(); };
+    ws.onmessage = (ev) => {
+      try { handleMessage(JSON.parse(ev.data)); }
+      catch (e) { console.error(e, ev.data); }
+    };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+# Project metadata + tooling config for doomma.
+#
+# The repository is a small monorepo of three deployable units (agent, vizdoom,
+# dashboard). Only the agent is a real importable library — the `doomma`
+# package — so that is what is packaged here. The other two are thin service
+# scripts type-checked and tested in place. Each container still installs its
+# own pinned runtime deps from its requirements.txt; this file owns the
+# developer-facing toolchain (format, lint, type-check, test).
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "doomma"
+version = "1.0.0"
+description = "A local vision-language model that plays DOOM, one frame at a time."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Matthew Sullivan" }]
+keywords = ["doom", "vizdoom", "vlm", "gemma", "ollama", "agent"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["agent/doomma"]
+
+[dependency-groups]
+# Developer toolchain, installed into the local .venv with `uv pip install`.
+# Runtime deps live in each service's requirements.txt.
+dev = [
+    "ruff>=0.13",
+    "mypy>=1.13",
+    "pytest>=8",
+    "pytest-asyncio>=1",
+    "pytest-cov>=7",
+    "types-PyYAML",
+]
+
+# --------------------------------------------------------------------------- #
+# Ruff — formatter + linter. We follow the Google Python Style Guide; ruff is
+# the single tool that enforces it (formatting + import order + naming +
+# Google-convention docstrings).
+# --------------------------------------------------------------------------- #
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+src = ["agent", "doom_env", "dashboard", "scripts", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort (import ordering)
+    "N",    # pep8-naming
+    "D",    # pydocstyle (Google convention, set below)
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "C4",   # flake8-comprehensions
+    "SIM",  # flake8-simplify
+    "PTH",  # flake8-use-pathlib
+    "PIE",  # flake8-pie
+    "RUF",  # ruff-specific rules
+]
+ignore = [
+    "D105",  # Missing docstring in magic method — obvious from the dunder name.
+    "D107",  # Missing docstring in __init__ — documented at the class level.
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# Tests document themselves through their names; docstrings would be noise.
+"tests/*" = ["D"]
+# Service entrypoints and __main__ shims are self-evident.
+"**/__init__.py" = ["D104"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+# --------------------------------------------------------------------------- #
+# Mypy — strict on the three shipped services (agent, doom_env, dashboard).
+# The host-side capture scripts are glue around Playwright/ffmpeg; they are
+# ruff-linted and formatted but not held to strict typing. Third-party libs
+# without stubs are silenced per-module so strictness stays on the code we own.
+# --------------------------------------------------------------------------- #
+[tool.mypy]
+python_version = "3.11"
+strict = true
+pretty = true
+files = ["agent/doomma", "doom_env", "dashboard"]
+mypy_path = ["agent", "doom_env", "dashboard"]
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = [
+    "vizdoom",
+    "vizdoom.*",
+    "zmq",
+    "msgpack",
+    "playwright.*",
+    "numpy",
+    "PIL.*",
+]
+ignore_missing_imports = true
+
+# --------------------------------------------------------------------------- #
+# Pytest
+# --------------------------------------------------------------------------- #
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The agent package is importable as `doomma` (installed editable); the two
+# service dirs are added so their loose modules import by plain name in tests.
+pythonpath = ["doom_env", "dashboard", "scripts"]
+asyncio_mode = "auto"
+addopts = "-q"

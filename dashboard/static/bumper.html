@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>doomma · bumper</title>
+  <meta name="viewport" content="width=1080,initial-scale=1" />
+  <style>
+    /*
+      2-second title-card hook prepended to the reel as a front buffer.
+      The capture pipeline screenshots this at 1080x1920 and adds a fade +
+      slow zoom in ffmpeg, so the static composition is what matters. System
+      fonts only (deterministic headless render).
+    */
+    :root {
+      --bg: #08080a; --fg: #f4f4f6; --muted: #9a9aa3; --orange: #ff4f1a;
+      --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100vw; height: 100vh; background: var(--bg); overflow: hidden; }
+    .card {
+      width: 100vw; height: 100vh; position: relative;
+      display: flex; flex-direction: column; justify-content: center;
+      padding: 0 96px; color: var(--fg);
+      background:
+        radial-gradient(90% 50% at 50% 18%, rgba(255,79,26,0.20), transparent 60%),
+        radial-gradient(70% 40% at 50% 100%, rgba(55,215,255,0.06), transparent 60%),
+        var(--bg);
+    }
+    /* faint tech grid + scanlines, matching the reel game panel */
+    .card::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .55;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
+      background-size: 54px 54px;
+      mask-image: radial-gradient(80% 80% at 50% 45%, #000 30%, transparent 80%);
+    }
+    .card::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: repeating-linear-gradient(to bottom,
+        rgba(0,0,0,0) 0 3px, rgba(0,0,0,0.10) 3px 5px);
+      mix-blend-mode: multiply;
+    }
+    .top {
+      position: absolute; top: 70px; left: 96px; right: 96px;
+      display: flex; align-items: center; gap: 16px;
+    }
+    .wordmark {
+      font-family: var(--sans); font-weight: 800; font-size: 34px; letter-spacing: 1px;
+    }
+    .wordmark .glyph { color: var(--orange); margin-right: 10px; letter-spacing: -3px; }
+    .wordmark .vs { color: var(--orange); margin: 0 8px; }
+
+    .kicker {
+      font-family: var(--mono); font-size: 28px; letter-spacing: 8px;
+      color: var(--orange); text-transform: uppercase; margin-bottom: 30px;
+    }
+    h1 {
+      font-family: var(--sans); font-weight: 900; margin: 0;
+      font-size: 118px; line-height: 0.98; letter-spacing: -1px;
+    }
+    h1 .doom {
+      color: var(--orange);
+      text-shadow: 0 0 40px rgba(255,79,26,0.65), 0 0 8px rgba(255,79,26,0.9);
+    }
+    h1 .small { font-size: 76px; color: var(--fg); }
+    .sub {
+      font-family: var(--mono); font-size: 33px; line-height: 1.45;
+      color: #c9cad0; margin-top: 44px; max-width: 880px;
+    }
+    .sub b { color: var(--fg); }
+    .tags {
+      position: absolute; bottom: 110px; left: 96px; right: 96px;
+      display: flex; gap: 14px; flex-wrap: wrap;
+    }
+    .tag {
+      font-family: var(--mono); font-size: 26px; letter-spacing: 3px;
+      text-transform: uppercase; color: var(--muted);
+      border: 1px solid #2a2a32; border-radius: 999px; padding: 12px 24px;
+    }
+    .tag b { color: var(--orange); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="top">
+      <div class="wordmark"><span class="glyph">◢◣</span>&nbsp;DOOM<span class="vs">×</span>GEMMA&nbsp;4</div>
+    </div>
+
+    <div class="kicker">I gave an AI the controls</div>
+    <h1>
+      <span class="small">A local open model is</span><br>
+      now playing <span class="doom">DOOM</span>
+    </h1>
+    <div class="sub">
+      One model looks at the raw screen and picks <b>every single move</b> —
+      running live on <b>one machine</b>, <b>no internet</b>.
+    </div>
+
+    <div class="tags">
+      <span class="tag">Local</span>
+      <span class="tag">Open-weights</span>
+      <span class="tag">Watch it think</span>
+    </div>
+  </div>
+</body>
+</html>

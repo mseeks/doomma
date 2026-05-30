@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>doomma · reel</title>
+  <meta name="viewport" content="width=1080,initial-scale=1" />
+  <style>
+    /*
+      Vertical 9:16 capture view (1080x1920) for the LinkedIn demo video.
+      Game frame on top, the model's live "thought + command" stream below.
+      System fonts only — no network fetches — so headless capture is
+      deterministic. Tuned to be legible on mute: the action tokens and the
+      reasoning text ARE the captions.
+    */
+    :root {
+      --bg: #08080a;
+      --panel: #0f0f13;
+      --panel-2: #14141a;
+      --border: #24242c;
+      --fg: #f2f2f4;
+      --muted: #8b8b95;
+      --dim: #5b5b64;
+      --orange: #ff4f1a;
+      --live: #ff3b3b;
+      --move: #37d7ff;
+      --turn: #ffc24b;
+      --strafe: #8a93ff;
+      --shoot: #ff4f1a;
+      --use: #65e08a;
+      --noop: #7a7a84;
+      --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      width: 100vw; height: 100vh;
+      background: var(--bg); color: var(--fg);
+      font-family: var(--mono); overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .reel {
+      width: 100vw; height: 100vh;
+      display: grid;
+      grid-template-rows: 104px 810px 132px 1fr;
+      background:
+        radial-gradient(120% 60% at 50% -10%, rgba(255,79,26,0.10), transparent 60%),
+        var(--bg);
+    }
+
+    /* ---------- hook / brand bar ---------- */
+    .hook {
+      display: flex; align-items: center; gap: 18px;
+      padding: 0 28px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, #0c0c10, #08080a);
+    }
+    .wordmark {
+      font-family: var(--sans); font-weight: 800; font-size: 30px;
+      letter-spacing: 1px; color: var(--fg); white-space: nowrap;
+    }
+    .wordmark .vs { color: var(--orange); margin: 0 6px; }
+    .wordmark .glyph { color: var(--orange); letter-spacing: -2px; margin-right: 8px; }
+    .chip {
+      font-size: 16px; letter-spacing: 2px; color: var(--muted);
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 6px 14px; white-space: nowrap; text-transform: uppercase;
+    }
+    .chip b { color: var(--orange); }
+    .spacer { flex: 1; }
+    .live {
+      display: flex; align-items: center; gap: 9px;
+      font-size: 18px; letter-spacing: 3px; color: var(--live);
+      font-weight: 700;
+    }
+    .live .dot {
+      width: 13px; height: 13px; border-radius: 50%;
+      background: var(--live); box-shadow: 0 0 14px var(--live);
+      /* Durations are multiplied by the capture speed-up (?speed=) so that,
+         after ffmpeg speeds the recording up, they play at a natural rate. */
+      animation: pulse calc(1.6s * var(--vspeed, 1)) ease-in-out infinite;
+    }
+    .count { font-size: 17px; color: var(--muted); letter-spacing: 1px; white-space: nowrap; }
+    .count b { color: var(--fg); }
+    @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
+
+    /* ---------- game frame ---------- */
+    .game { position: relative; background: #000; overflow: hidden; }
+    .game img {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: contain; image-rendering: pixelated; background: #000;
+    }
+    /* CRT scanlines */
+    .game .scan {
+      position: absolute; inset: 0; pointer-events: none; z-index: 3;
+      background: repeating-linear-gradient(
+        to bottom, rgba(0,0,0,0) 0px, rgba(0,0,0,0) 2px,
+        rgba(0,0,0,0.18) 3px, rgba(0,0,0,0.18) 4px);
+      mix-blend-mode: multiply;
+    }
+    /* vignette + a slow scanning sweep */
+    .game .vignette {
+      position: absolute; inset: 0; pointer-events: none; z-index: 4;
+      background:
+        radial-gradient(120% 120% at 50% 50%, transparent 58%, rgba(0,0,0,0.55) 100%);
+    }
+    .game .sweep {
+      position: absolute; left: 0; right: 0; height: 180px; z-index: 4;
+      pointer-events: none;
+      background: linear-gradient(180deg, transparent, rgba(55,215,255,0.06), transparent);
+      animation: sweep calc(9s * var(--vspeed, 1)) linear infinite;
+    }
+    @keyframes sweep { 0% { top: -180px; } 100% { top: 810px; } }
+    /* red flash on SHOOT */
+    .game .flash {
+      position: absolute; inset: 0; z-index: 5; pointer-events: none;
+      background: radial-gradient(120% 120% at 50% 60%, rgba(255,79,26,0.55), transparent 55%);
+      opacity: 0;
+    }
+    .game.shoot .flash { animation: flash calc(.45s * var(--vspeed, 1)) ease-out; }
+    @keyframes flash { 0% { opacity: .9; } 100% { opacity: 0; } }
+
+    /* HUD overlay (bottom-left of the game) */
+    .hud {
+      position: absolute; left: 18px; top: 14px; z-index: 6;
+      display: flex; gap: 10px; align-items: stretch;
+    }
+    .stat {
+      display: flex; flex-direction: column; gap: 2px;
+      background: rgba(8,8,10,0.72); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 13px; min-width: 78px;
+      backdrop-filter: blur(2px);
+    }
+    .stat .lbl { font-size: 12px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
+    .stat .val { font-size: 26px; font-weight: 700; line-height: 1; }
+    .stat.hp .val { color: #ff6f6f; }
+    .stat.ar .val { color: #6fb6ff; }
+    .stat.am .val { color: #ffd24b; }
+    .stat.kl .val { color: var(--orange); }
+    .tag-tl {
+      position: absolute; right: 18px; top: 14px; z-index: 6;
+      font-size: 14px; letter-spacing: 2px; color: var(--muted);
+      background: rgba(8,8,10,0.7); border: 1px solid var(--border);
+      border-radius: 6px; padding: 5px 11px; text-transform: uppercase;
+    }
+    .tag-tl b { color: var(--fg); }
+
+    /* ---------- now-action banner ---------- */
+    .banner {
+      position: relative; display: flex; align-items: center; gap: 22px;
+      padding: 0 30px; border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      overflow: hidden;
+    }
+    .banner::before { /* color wash keyed to current action */
+      content: ""; position: absolute; inset: 0; z-index: 0;
+      background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 22%, transparent), transparent 70%);
+      transition: background .2s ease;
+    }
+    .banner > * { position: relative; z-index: 1; }
+    .banner .glyph {
+      font-size: 64px; line-height: 1; color: var(--acc);
+      width: 70px; text-align: center; text-shadow: 0 0 22px var(--acc);
+    }
+    .banner .who { font-size: 15px; letter-spacing: 3px; color: var(--muted); text-transform: uppercase; }
+    .banner .act {
+      font-family: var(--sans); font-weight: 800; font-size: 58px;
+      letter-spacing: 1px; line-height: .98; color: var(--fg);
+      text-shadow: 0 0 26px color-mix(in srgb, var(--acc) 60%, transparent);
+    }
+    .banner .meta { margin-left: auto; text-align: right; }
+    .banner .lat { font-size: 42px; font-weight: 800; color: var(--acc); line-height: 1; font-family: var(--sans); }
+    .banner .toks { font-size: 15px; letter-spacing: 1px; color: var(--muted); margin-top: 6px; }
+    .banner.pop .act { animation: pop calc(.3s * var(--vspeed, 1)) ease-out; }
+    @keyframes pop { 0% { transform: scale(.9); opacity: .4; } 100% { transform: scale(1); opacity: 1; } }
+
+    /* ---------- thought + command stream ---------- */
+    .stream-wrap {
+      position: relative; min-height: 0; background:
+        linear-gradient(0deg, #07070a, var(--bg));
+    }
+    .stream-wrap::before { /* faint tech grid */
+      content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+      background-size: 40px 40px;
+      mask-image: linear-gradient(180deg, transparent, #000 12%);
+    }
+    .stream-head {
+      display: flex; align-items: center; gap: 12px;
+      padding: 14px 28px 8px; font-size: 16px; letter-spacing: 3px;
+      color: var(--muted); text-transform: uppercase; position: relative; z-index: 1;
+    }
+    .stream-head .bolt { color: var(--orange); }
+    #stream {
+      position: absolute; left: 0; right: 0; bottom: 0; top: 46px;
+      overflow: hidden; padding: 0 24px 22px;
+      display: flex; flex-direction: column; justify-content: flex-end; gap: 12px;
+      z-index: 1;
+    }
+    .entry {
+      border-left: 4px solid var(--c, var(--dim));
+      padding: 9px 0 9px 16px;
+      animation: slidein calc(.34s * var(--vspeed, 1)) ease-out;
+    }
+    @keyframes slidein { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+    .entry .head { display: flex; align-items: baseline; gap: 14px; }
+    .entry .ts { font-size: 17px; color: var(--dim); white-space: nowrap; }
+    .entry .pill {
+      font-size: 22px; font-weight: 800; letter-spacing: 1px; color: var(--c);
+      font-family: var(--sans);
+    }
+    .entry .lat { margin-left: auto; font-size: 19px; color: var(--muted); white-space: nowrap; }
+    .entry .thought {
+      margin-top: 5px; font-size: 23px; line-height: 1.32; color: #cfd0d6;
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .entry .thought .q { color: var(--dim); }
+    .entry.sys { border-left-color: var(--border); opacity: .92; }
+    .entry.sys .tag { font-size: 17px; letter-spacing: 2px; color: var(--orange); text-transform: uppercase; }
+    .entry.sys .msg { font-size: 20px; color: var(--muted); margin-left: 12px; }
+    .entry.warn { border-left-color: #b4452f; }
+    .entry.warn .thought { color: #e89a86; }
+  </style>
+</head>
+<body>
+  <div class="reel">
+    <!-- hook / brand bar -->
+    <header class="hook">
+      <div class="wordmark"><span class="glyph">◢◣</span>&nbsp;DOOM<span class="vs">×</span>GEMMA&nbsp;4</div>
+      <div class="chip">LOCAL · OPEN MODEL · <b id="model-size">·</b></div>
+      <div class="spacer"></div>
+      <div class="count">⛏ <b id="count">0</b> ACTIONS</div>
+      <div class="live"><span class="dot"></span>LIVE</div>
+    </header>
+
+    <!-- game frame -->
+    <section class="game" id="game">
+      <img id="frame" src="/stream.mjpg" alt="game frame" />
+      <div class="sweep"></div>
+      <div class="scan"></div>
+      <div class="vignette"></div>
+      <div class="flash"></div>
+      <div class="tag-tl">TIC <b id="hud-tic">—</b></div>
+      <div class="hud">
+        <div class="stat hp"><span class="lbl">Health</span><span class="val" id="hud-health">—</span></div>
+        <div class="stat ar"><span class="lbl">Armor</span><span class="val" id="hud-armor">—</span></div>
+        <div class="stat am"><span class="lbl">Ammo</span><span class="val" id="hud-ammo">—</span></div>
+        <div class="stat kl"><span class="lbl">Kills</span><span class="val" id="hud-kills">—</span></div>
+      </div>
+    </section>
+
+    <!-- now-action banner -->
+    <section class="banner" id="banner" style="--acc: var(--noop)">
+      <div class="glyph" id="b-glyph">•</div>
+      <div>
+        <div class="who"><span id="b-model">GEMMA 4</span> DECIDES</div>
+        <div class="act" id="b-act">STANDBY</div>
+      </div>
+      <div class="meta">
+        <div class="lat" id="b-lat">—</div>
+        <div class="toks" id="b-toks">warming up…</div>
+      </div>
+    </section>
+
+    <!-- thought + command stream -->
+    <section class="stream-wrap">
+      <div class="stream-head"><span class="bolt">▌</span>LIVE REASONING + COMMAND STREAM</div>
+      <div id="stream"></div>
+    </section>
+  </div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const stream = $("stream");
+  const banner = $("banner");
+  const game = $("game");
+
+  // Scale all wall-clock CSS animations by the capture speed-up so they look
+  // natural after the recording is sped up. ?speed=1 (default) for live view.
+  const VSPEED = parseFloat(new URLSearchParams(location.search).get("speed")) || 1;
+  document.documentElement.style.setProperty("--vspeed", VSPEED);
+
+  const ACTION_META = {
+    FORWARD:      { glyph: "▲", color: "var(--move)",   label: "FORWARD" },
+    BACK:         { glyph: "▼", color: "var(--move)",   label: "BACK" },
+    TURN_LEFT:    { glyph: "↺", color: "var(--turn)",   label: "TURN LEFT" },
+    TURN_RIGHT:   { glyph: "↻", color: "var(--turn)",   label: "TURN RIGHT" },
+    STRAFE_LEFT:  { glyph: "⇐", color: "var(--strafe)", label: "STRAFE LEFT" },
+    STRAFE_RIGHT: { glyph: "⇒", color: "var(--strafe)", label: "STRAFE RIGHT" },
+    SHOOT:        { glyph: "✸", color: "var(--shoot)",  label: "SHOOT" },
+    USE:          { glyph: "✋", color: "var(--use)",    label: "USE" },
+    NOOP:         { glyph: "•", color: "var(--noop)",   label: "NOOP" },
+  };
+  const metaFor = (a) => ACTION_META[a] || { glyph: "•", color: "var(--noop)", label: a || "—" };
+
+  let actions = 0;
+  const MAX_ENTRIES = 40;
+
+  function fmtTs(ts) {
+    const d = ts ? new Date(ts * 1000) : new Date();
+    return d.toTimeString().slice(0, 8) + "." + String(Math.floor(d.getMilliseconds() / 100));
+  }
+  function fmtLatency(ms) {
+    if (ms == null) return "—";
+    return ms >= 1000 ? (ms / 1000).toFixed(1) + "s" : Math.round(ms) + "ms";
+  }
+  // The model's chain-of-thought tends to open with task-restating boilerplate
+  // ("the user wants me to play DOOM…"); strip that and surface the vivid,
+  // varied spatial reasoning so the stream reads like the model *seeing*.
+  const BOILER = /(the user|the goal is|i need to|i should choose|i (must|will)|let'?s |analyz|based on the (image|frame|analysis|sequence)|available actions|choose (exactly )?one|json (status|object|update)|reply with|the (instructions|prompt|task)|my task|playing? (the )?(role|a )|doom-?like|doom (player|character|slayer)|action word|status update|next action|stay alive|kill (the )?monsters|grab pickups|get pickups|find (exits|doors))/i;
+  function cleanThought(s) {
+    if (!s) return "";
+    s = s.replace(/[*_`#>]+/g, " ");
+    // Drop CoT scaffolding labels and per-frame headers.
+    s = s.replace(/frame\s*\d+\s*\([^)]*\)\s*:?/gi, " ");
+    s = s.replace(/\b(goal analysis|sequence analysis|analysis of (the )?frames?|goals?|decision|reasoning|plan|observations?|analysis)\s*:/gi, " ");
+    s = s.replace(/\b\d+\s*[.)]\s+/g, " ");
+    s = s.replace(/\s+/g, " ").trim();
+    const sentences = s.split(/(?<=[.!?])\s+/);
+    let kept = sentences.filter((x) => x && !BOILER.test(x));
+    if (!kept.length) kept = sentences;
+    let out = kept.join(" ").replace(/^(okay|ok|so|now|alright|well|therefore|thus|hmm|first)[,:\s-]+/i, "").trim();
+    return out ? out.charAt(0).toUpperCase() + out.slice(1) : "";
+  }
+
+  function trim() { while (stream.childNodes.length > MAX_ENTRIES) stream.removeChild(stream.firstChild); }
+
+  function appendDecision(msg) {
+    const action = msg.action || "NOOP";
+    const m = metaFor(action);
+    const thought = cleanThought(msg.thinking || msg.raw_output || "");
+    const isFail = (msg.note || "").includes("parse");
+
+    const entry = document.createElement("div");
+    entry.className = "entry" + (isFail ? " warn" : "");
+    entry.style.setProperty("--c", m.color);
+
+    const head = document.createElement("div");
+    head.className = "head";
+    const ts = document.createElement("span"); ts.className = "ts"; ts.textContent = fmtTs(msg.ts);
+    const pill = document.createElement("span"); pill.className = "pill";
+    pill.textContent = m.glyph + " " + m.label;
+    const lat = document.createElement("span"); lat.className = "lat"; lat.textContent = fmtLatency(msg.latency_ms);
+    head.append(ts, pill, lat);
+    entry.appendChild(head);
+
+    if (thought) {
+      const th = document.createElement("div"); th.className = "thought";
+      const q1 = document.createElement("span"); q1.className = "q"; q1.textContent = "“";
+      const q2 = document.createElement("span"); q2.className = "q"; q2.textContent = "”";
+      th.append(q1, document.createTextNode(thought), q2);
+      entry.appendChild(th);
+    } else if (isFail) {
+      const th = document.createElement("div"); th.className = "thought";
+      th.textContent = "output didn't parse — holding position";
+      entry.appendChild(th);
+    }
+
+    stream.appendChild(entry); trim();
+    setBanner(action, msg);
+  }
+
+  function appendSystem(text, ts) {
+    const entry = document.createElement("div");
+    entry.className = "entry sys";
+    const head = document.createElement("div"); head.className = "head";
+    const t = document.createElement("span"); t.className = "ts"; t.textContent = fmtTs(ts);
+    const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "SYSTEM";
+    const msg = document.createElement("span"); msg.className = "msg"; msg.textContent = text;
+    head.append(t, tag, msg);
+    entry.appendChild(head);
+    stream.appendChild(entry); trim();
+  }
+
+  function setBanner(action, msg) {
+    const m = metaFor(action);
+    banner.style.setProperty("--acc", m.color);
+    $("b-glyph").textContent = m.glyph;
+    $("b-act").textContent = m.label;
+    $("b-lat").textContent = fmtLatency(msg.latency_ms);
+    // tokens/sec from the model's own eval count + latency = the "thinking speed".
+    const ot = msg.output_tokens, ms = msg.latency_ms;
+    if (msg.model) {
+      $("b-model").textContent = msg.model.toUpperCase();
+      $("model-size").textContent = (msg.model.split(":")[1] || msg.model).toUpperCase();
+    }
+    if (ot && ms) $("b-toks").textContent = (ot / (ms / 1000)).toFixed(1) + " tok/s · " + (msg.model || "gemma4");
+    actions += 1; $("count").textContent = actions;
+    banner.classList.remove("pop"); void banner.offsetWidth; banner.classList.add("pop");
+    if (action === "SHOOT") { game.classList.remove("shoot"); void game.offsetWidth; game.classList.add("shoot"); }
+  }
+
+  function updateHud(msg) {
+    const v = msg.variables || {};
+    $("hud-tic").textContent = msg.tic ?? "—";
+    $("hud-health").textContent = Math.max(0, Math.round(v.HEALTH ?? 0));
+    $("hud-armor").textContent = Math.max(0, Math.round(v.ARMOR ?? 0));
+    $("hud-ammo").textContent = Math.round(v.SELECTED_WEAPON_AMMO ?? v.AMMO2 ?? 0);
+    if (v.KILLCOUNT != null) $("hud-kills").textContent = Math.round(v.KILLCOUNT);
+  }
+
+  function handle(msg) {
+    if (msg.type === "decision") appendDecision(msg);
+    else if (msg.type === "state") updateHud(msg);
+    else if (msg.type === "status" && msg.msg) appendSystem(msg.msg, msg.ts);
+    // ollama_log intentionally ignored here to keep the stream readable.
+  }
+
+  function connect() {
+    const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/telemetry";
+    const ws = new WebSocket(url);
+    ws.onclose = () => setTimeout(connect, 1000);
+    ws.onerror = () => ws.close();
+    ws.onmessage = (ev) => { try { handle(JSON.parse(ev.data)); } catch (e) { console.error(e); } };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

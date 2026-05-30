@@ -1,0 +1,54 @@
+services:
+  vizdoom:
+    build: ./doom_env
+    expose:
+      - "5555"
+    environment:
+      - SCENARIO=${SCENARIO:-basic.cfg}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - PYTHONUNBUFFERED=1
+    networks: [app]
+    restart: unless-stopped
+
+  dashboard:
+    build: ./dashboard
+    ports:
+      - "8080:8080"
+    environment:
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - OLLAMA_LOG_PATH=/app/host_logs/ollama.log
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./.logs:/app/host_logs:ro
+      # Live-mount the UI so reel/dashboard tweaks don't need an image rebuild
+      # (app.py serves these via FileResponse, read per request).
+      - ./dashboard/static:/app/static:ro
+    networks: [app]
+    restart: unless-stopped
+
+  agent:
+    build: ./agent
+    depends_on:
+      - vizdoom
+      - dashboard
+    environment:
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://host.docker.internal:11434}
+      - MODEL=${MODEL:-gemma3:12b}
+      - VIZDOOM_ENDPOINT=tcp://vizdoom:5555
+      - DASHBOARD_URL=http://dashboard:8080
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - PYTHONUNBUFFERED=1
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./agent/config.yaml:/app/config.yaml:ro
+      - ./agent/prompts:/app/prompts:ro
+      - agent_logs:/app/logs
+    networks: [app]
+    restart: unless-stopped
+
+networks:
+  app:
+
+volumes:
+  agent_logs:

@@ -1,0 +1,5 @@
+vizdoom==1.2.3
+pyzmq==26.2.0
+msgpack==1.1.0
+numpy==1.26.4
+Pillow==10.4.0

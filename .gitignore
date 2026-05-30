@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Tooling caches / coverage
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local config
+.env
+.logs/
+artifacts/
+*.gif
+agent/logs/
+*.jsonl
+
+# …but the committed README/demo assets are tracked (exception to *.gif).
+!media/
+!media/*.gif
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,50 @@
+# Agent configuration. Loaded at startup; restart the container to apply.
+
+# Game tics advanced per agent decision. The model drives at ~1 Hz on Apple
+# Silicon; tic_skip=3 keeps the game advancing at a controlled rate while
+# leaving frequent correction opportunities. Higher values make each mistaken
+# turn/shot last longer.
+tic_skip: 3
+
+# The single Gemma call. Reasoning is ON: the model thinks about enemy
+# position before emitting one action word (this is what lets it turn to aim
+# instead of firing straight ahead). num_predict must hold the reasoning trace
+# PLUS the final action word, so it's large; if you see "parse-fail" in the
+# logs the trace is overrunning the budget — raise it. Set think:false and
+# num_predict back to ~10 for fast one-shot play (it won't aim, though).
+sampling:
+  temperature: 0.3
+  # Holds the reasoning trace PLUS the final action word. Reasoning over a
+  # multi-frame sequence runs longer, so this is generous; it's a ceiling, not
+  # a target (short decisions stop early), so raising it only rescues the long
+  # traces that were overrunning and emitting an empty answer (parse-fail).
+  num_predict: 2048
+  think: true
+
+# Estimated tokens each attached frame costs in the context window. It is NOT
+# sent to Ollama and does not change image detail or decode speed — it is used
+# only to size num_ctx (image_tokens * frames + num_predict + headroom) so the
+# reasoning trace is never truncated. Raise it if you raise vision.frames.
+image_tokens: 256
+
+# Multi-frame vision. The model is sent this many recent frames each tick,
+# oldest→newest (the last is the current view), so it can perceive motion from
+# the pixels alone. More frames = richer temporal context but slower decisions
+# and a larger context window (num_ctx scales with this automatically). Set to
+# 1 for single-frame behaviour. Changing this only needs an agent restart.
+vision:
+  frames: 3
+
+# Short-term memory fed back to the model.
+memory:
+  # Number of recent actions included in the prompt.
+  recent_actions: 8
+
+# Telemetry
+telemetry:
+  jsonl_path: /app/logs/decisions.jsonl
+  # Cap on raw model output bytes recorded per decision.
+  raw_output_max_bytes: 512
+
+# Action used when the model output can't be parsed into a valid action.
+fallback_action: NOOP
